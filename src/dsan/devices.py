@@ -16,7 +16,8 @@ import logging
 import threading
 import time
 from enum import Enum
-from typing import Any, Callable, List, Optional, Union
+from collections import deque
+from typing import Any, Callable, Deque, List, Optional, Union
 
 from . import limitimer as lt
 from . import perfectcue as pc
@@ -236,6 +237,8 @@ class Limitimer(_SerialDevice):
         self._change_cbs: List[Callable[[lt.LimitimerState, Optional[lt.LimitimerState]], None]] = []
         self._packet_cbs: List[Callable[[lt.PacketEvent], None]] = []
         self.last_rx: Optional[float] = None   # time.monotonic() of last valid packet
+        self.status_times: Deque[float] = deque(maxlen=400)   # arrivals of good status packets
+        self.opened_at: Optional[float] = None
         self.stats = {"packets": 0, "status": 0, "ping": 0, "errors": 0, "zero_crc": 0}
 
     @classmethod
@@ -296,7 +299,16 @@ class Limitimer(_SerialDevice):
     def _on_open(self) -> None:
         self.decoder.reset()
         self.last_rx = None
+        self.status_times.clear()
+        self.opened_at = time.monotonic()
         super()._on_open()
+
+    def delivery(self, window: float = 10.0) -> Optional[float]:
+        """Share of the console's status packets that arrived intact lately (see
+        :func:`dsan.limitimer.delivery`), or None until there is enough to say."""
+        if self.opened_at is None:
+            return None
+        return lt.delivery(list(self.status_times), time.monotonic(), since=self.opened_at, window=window)
 
     def _on_bytes(self, data: bytes) -> None:
         for ev in self.decoder.feed(data):
@@ -315,6 +327,7 @@ class Limitimer(_SerialDevice):
                 state = lt.parse_status(ev.payload)
                 if state is not None:
                     self.stats["status"] += 1
+                    self.status_times.append(self.last_rx)
                     self._publish(state)
 
     def _publish(self, state: lt.LimitimerState) -> None:

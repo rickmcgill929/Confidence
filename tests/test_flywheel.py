@@ -85,31 +85,42 @@ def test_frame_follows_a_state_set_elsewhere(qapp, make_window):
 
 
 class FakeLT:
-    def __init__(self):
+    def __init__(self, q=None):
+        self.q = q
         self.stats = {"packets": 0, "errors": 0}
 
+    def delivery(self):
+        return self.q
 
-def test_signal_quality_reading(qapp, make_window):
-    w = make_window()
-    lt = FakeLT()
-    w.limitimer = lt
-    w._sample_lt_quality()                     # baseline
-    assert w.lt_signal() is None
-    for _ in range(4):
-        lt.stats["packets"] += 2
-        lt.stats["errors"] += 4
-        w._sample_lt_quality()
-    assert abs(w.lt_signal() - 1 / 3) < 1e-9
-    lt.stats["packets"] = 0                     # a new device: start over
-    w._sample_lt_quality()
-    assert w.lt_signal() is None
-    w.limitimer = None
+
+def test_delivery_counts_damaged_and_silent_losses():
+    from dsan.limitimer import delivery
+    beat = 0.18
+    every = [i * beat for i in range(60)]                       # 10.8 s, nothing lost
+    assert delivery(every, every[-1] + 0.05) == 1.0
+    every_third_lost = [t for i, t in enumerate(every) if i % 3 != 2]
+    assert abs(delivery(every_third_lost, every[-1] + 0.05) - 2 / 3) < 0.03
+    assert delivery(every[:10], every[9], since=0.0) is None      # under 3 s: too early to say
+    assert delivery([], 20.0, since=0.0) == 0.0                   # open 10 s and nothing at all
+
+
+def test_device_records_good_status_packets():
+    from dsan.devices import Limitimer
+    from dsan.emulator import LimitimerEmulator
+    dev = Limitimer("loop://")
+    dev._on_open()
+    dev.opened_at -= 5.0
+    pkt = LimitimerEmulator().packets()
+    dev._on_bytes(pkt)
+    dev._on_bytes(b"\x81\x00\x21")                              # a broken one: not recorded
+    assert len(dev.status_times) == 1
+    assert dev.delivery() is not None
 
 
 def test_status_line_warns_about_a_bad_line(qapp, make_window):
     from dsan.devices import LinkState
     w = make_window()
-    lt = FakeLT()
+    lt = FakeLT(1 / 3)
     lt.port, lt.last_error = "/dev/cu.usbserial-A1", None
     saved = (w.refs.get("lt"), w.want.get("lt"))
     w.limitimer, w.lt_link = lt, LinkState.LIVE
@@ -117,10 +128,9 @@ def test_status_line_warns_about_a_bad_line(qapp, make_window):
     w.demo = False
     assert not w.emulating
     try:
-        w.lt_quality = [(2, 4)] * 5
         w._update_activity()
         assert "only 33% of packets arrive intact" in w.lt_status.text()
-        w.lt_quality = [(5, 0)] * 5
+        lt.q = 0.99
         w._update_activity()
         assert w.lt_status.text().endswith("Connected")
     finally:

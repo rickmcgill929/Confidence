@@ -457,8 +457,6 @@ class ControlWindow(QMainWindow):
         # live state
         self.lt_state: Optional[LimitimerState] = None
         self.lt_fly = Flywheel()            # keeps a running clock moving through lost packets
-        self.lt_quality: list = []          # (good, bad) packets for each of the last 10 seconds
-        self._lt_totals = None
         self.lt_link = LinkState.CLOSED
         self.pc_link_state = LinkState.CLOSED
         self.cue = CueState()
@@ -516,7 +514,6 @@ class ControlWindow(QMainWindow):
 
     def _tick(self):
         self._ticks += 1
-        self._sample_lt_quality()
         self._timed("Millumin status", self._update_millumin)
         self._timed("TruCue status", self._update_trucue)
         if self._ticks % 5 == 0:
@@ -526,29 +523,14 @@ class ControlWindow(QMainWindow):
             self._scan_ports_in_background()
         self._timed("activity lines", self._update_activity)
 
-    def _sample_lt_quality(self):
-        """Good and bad Limitimer packets per second, for the signal-quality reading."""
-        lt = self.limitimer
-        st = getattr(lt, "stats", None)
-        if not isinstance(st, dict):
-            self.lt_quality, self._lt_totals = [], None
-            return
-        totals = (id(lt), st.get("packets", 0), st.get("errors", 0))
-        prev = self._lt_totals
-        self._lt_totals = totals
-        if prev is None or prev[0] != totals[0] or totals[1] < prev[1] or totals[2] < prev[2]:
-            self.lt_quality = []
-            return
-        self.lt_quality = (self.lt_quality + [(totals[1] - prev[1], totals[2] - prev[2])])[-10:]
-
     def lt_signal(self):
-        """Share of Limitimer packets that arrived intact over the last 10 seconds,
-        or None until there is enough to say."""
-        good = sum(g for g, _b in self.lt_quality)
-        bad = sum(b for _g, b in self.lt_quality)
-        if len(self.lt_quality) < 3 or good + bad < 10:
+        """Share of the Limitimer's packets that arrived intact over the last 10 seconds,
+        or None until there is enough to say (or for a source that can't tell)."""
+        fn = getattr(self.limitimer, "delivery", None)
+        try:
+            return fn() if callable(fn) else None
+        except Exception:
             return None
-        return good / (good + bad)
 
     def _timed(self, what: str, fn) -> None:
         """Run a periodic GUI job; anything slow enough to delay the clock goes to the debug console."""
@@ -1699,7 +1681,6 @@ class ControlWindow(QMainWindow):
         if kind == "lt":
             self.lt_state = None
             self.lt_fly.reset()
-            self.lt_quality, self._lt_totals = [], None
             self._shown_state = None
             self.lt_link = LinkState.CLOSED
         else:

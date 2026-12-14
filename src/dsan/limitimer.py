@@ -37,7 +37,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from enum import IntEnum
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 START_BYTE = 0x81
 CHECKSUM_START = 0x83
@@ -446,7 +446,28 @@ def encode_ping() -> bytes:
     return frame(bytes([PING_MSG]))
 
 
-# -- riding through lost packets ------------------------------------------------
+def delivery(times: Sequence[float], now: float, since: float = float("-inf"),
+             window: float = 10.0) -> Optional[float]:
+    """Share of the console's status packets that arrived intact over the last ``window``
+    seconds, from the arrival times of the good ones.
+
+    The console sends them on a steady beat (every 180 ms on the units tested); the beat
+    is taken from the shortest common gap, and every missing beat counts as lost —
+    packets that came in damaged and those that never registered at all (a lost start
+    byte hides a whole packet). None until there is enough to say.
+    """
+    start = max(now - window, since)
+    if now - start < 3.0:
+        return None
+    ts = [t for t in times if start <= t <= now]
+    if len(ts) < 2:
+        return 0.0 if ts or now - start >= window else None
+    gaps = sorted(b - a for a, b in zip(ts, ts[1:]))
+    beat = max(0.05, gaps[len(gaps) // 5])
+    missing = sum(max(0, round(g / beat) - 1) for g in gaps)
+    missing += max(0, round((ts[0] - start) / beat) - 1) + max(0, round((now - ts[-1]) / beat) - 1)
+    return len(ts) / (len(ts) + missing)
+
 
 def advance(state: LimitimerState, seconds: int) -> LimitimerState:
     """``state`` as it will be ``seconds`` later if nothing is pressed: running programs
@@ -520,7 +541,7 @@ class Flywheel:
 
 __all__ = [
     "BAUDRATE", "BeepType", "Decoder", "Flywheel", "LimitimerState", "PacketEvent", "Program",
-    "advance",
+    "advance", "delivery",
     "PING_MSG", "STATUS_MSG", "crc16_modbus", "encode_ping", "encode_status", "frame",
     "annotate_status", "parse_status",
 ]

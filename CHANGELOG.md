@@ -6,6 +6,11 @@ Built apps also carry a build number (date and time of the build), shown in **Ab
 
 ## [Unreleased]
 
+## [0.19.1] — 2026-12-13
+
+### Fixed
+- **Limitimer signal quality counts the packets that never arrive.** 0.19.0 compared good packets with damaged ones, but a packet whose start byte is damaged leaves no error behind, so a line losing 4 packets in 10 could still read as healthy. The console sends status packets on a steady beat, so the reading now counts every missing beat as lost.
+
 ## [0.19.0] — 2026-12-13
 
 ### Added
