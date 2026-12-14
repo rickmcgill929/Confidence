@@ -35,7 +35,7 @@ from .. import __version__
 from .. import version as ver
 from .. import perfectcue as pc
 from ..devices import Limitimer, LinkState, PerfectCue
-from ..limitimer import LimitimerState
+from ..limitimer import Flywheel, LimitimerState
 from . import ports as portsmod
 from .layout import (COMMON_FIELDS, ELEMENT_TYPES, PRESETS, SOURCES, TYPE_FIELDS,
                      Element, Layout, default_element, format_color, parse_color)
@@ -456,6 +456,9 @@ class ControlWindow(QMainWindow):
 
         # live state
         self.lt_state: Optional[LimitimerState] = None
+        self.lt_fly = Flywheel()            # keeps a running clock moving through lost packets
+        self.lt_quality: list = []          # (good, bad) packets for each of the last 10 seconds
+        self._lt_totals = None
         self.lt_link = LinkState.CLOSED
         self.pc_link_state = LinkState.CLOSED
         self.cue = CueState()
@@ -513,6 +516,7 @@ class ControlWindow(QMainWindow):
 
     def _tick(self):
         self._ticks += 1
+        self._sample_lt_quality()
         self._timed("Millumin status", self._update_millumin)
         self._timed("TruCue status", self._update_trucue)
         if self._ticks % 5 == 0:
@@ -521,6 +525,30 @@ class ControlWindow(QMainWindow):
         if self._ticks % 2 == 0 and not self._detecting:
             self._scan_ports_in_background()
         self._timed("activity lines", self._update_activity)
+
+    def _sample_lt_quality(self):
+        """Good and bad Limitimer packets per second, for the signal-quality reading."""
+        lt = self.limitimer
+        st = getattr(lt, "stats", None)
+        if not isinstance(st, dict):
+            self.lt_quality, self._lt_totals = [], None
+            return
+        totals = (id(lt), st.get("packets", 0), st.get("errors", 0))
+        prev = self._lt_totals
+        self._lt_totals = totals
+        if prev is None or prev[0] != totals[0] or totals[1] < prev[1] or totals[2] < prev[2]:
+            self.lt_quality = []
+            return
+        self.lt_quality = (self.lt_quality + [(totals[1] - prev[1], totals[2] - prev[2])])[-10:]
+
+    def lt_signal(self):
+        """Share of Limitimer packets that arrived intact over the last 10 seconds,
+        or None until there is enough to say."""
+        good = sum(g for g, _b in self.lt_quality)
+        bad = sum(b for _g, b in self.lt_quality)
+        if len(self.lt_quality) < 3 or good + bad < 10:
+            return None
+        return good / (good + bad)
 
     def _timed(self, what: str, fn) -> None:
         """Run a periodic GUI job; anything slow enough to delay the clock goes to the debug console."""
@@ -624,7 +652,10 @@ class ControlWindow(QMainWindow):
         now = time.monotonic()
         mm = self.mm_rx.tracker.view(self.mm_layer_name(), now) if self.mm_rx else None
         tc = self.tc_rx.tracker.view(now) if self.tc_rx else None
-        return Frame(state=self.lt_state, link=self.lt_link, cue=self.cue, message=self.message,
+        if self.lt_fly.state is not self.lt_state:      # set by a path that didn't feed the flywheel
+            self.lt_fly.update(self.lt_state, now)
+        state = self.lt_fly.view(now)
+        return Frame(state=state, link=self.lt_link, cue=self.cue, message=self.message,
                      millumin=mm, mm_yellow=self.mm_yellow.value(), mm_red=self.mm_red.value(),
                      trucue=tc, tc_yellow=self.tc_yellow.value(), tc_red=self.tc_red.value(),
                      now=now, wall=_dt.datetime.now())
@@ -1667,6 +1698,8 @@ class ControlWindow(QMainWindow):
             bus.stop()
         if kind == "lt":
             self.lt_state = None
+            self.lt_fly.reset()
+            self.lt_quality, self._lt_totals = [], None
             self._shown_state = None
             self.lt_link = LinkState.CLOSED
         else:
@@ -1698,6 +1731,7 @@ class ControlWindow(QMainWindow):
     def _on_lt_state(self, state):
         if self.limitimer is not None:
             self.lt_state = state
+            self.lt_fly.update(state, time.monotonic())
             # Paint the new time now instead of at the next 50 ms frame. The rolling sequence
             # counter changes in every packet, so leave it out of the comparison.
             shown = dataclasses.replace(state, sequence=0) if state is not None else None
@@ -1772,7 +1806,13 @@ class ControlWindow(QMainWindow):
         else:
             st = lt.stats
             name = os.path.basename(lt.port)
-            if link == LinkState.LIVE:
+            q = self.lt_signal() if link == LinkState.LIVE else None
+            if link == LinkState.LIVE and q is not None and q < 0.95:
+                pct = int(q * 100)
+                self._status(self.lt_status, f"● Connected, but only {pct}% of packets arrive intact — check the "
+                                             "cable, its ground wire and termination (missed seconds are filled in)",
+                             "#FF3B3B" if q < 0.7 else "#FFB000")
+            elif link == LinkState.LIVE:
                 self._status(self.lt_status, "● Connected", "#00E07A")
             elif link in (LinkState.WAITING, LinkState.STALE) and st["errors"] and not st["packets"]:
                 self._status(self.lt_status, f"● {name}: data arriving but no valid frames — "

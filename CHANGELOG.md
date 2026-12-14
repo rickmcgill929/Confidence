@@ -6,6 +6,12 @@ Built apps also carry a build number (date and time of the build), shown in **Ab
 
 ## [Unreleased]
 
+## [0.19.0] — 2026-12-13
+
+### Added
+- **Riding through lost Limitimer packets.** On a noisy RS-485 line, whole seconds of the Limitimer's packets can fail their checksum, and the clock would hold, then jump a second. While a program is running, Confidence now fills in a missed second on time (up to 3 in a row) and hands back to the console's own time with the next good packet, so the clock keeps an even pace.
+- **Signal quality on the Limitimer status line.** When fewer than 95% of the Limitimer's packets arrive intact over the last 10 seconds, the status line says so (amber, or red under 70%) and points to the cable, its ground wire and termination.
+
 ## [0.18.2] — 2026-12-13
 
 ### Added

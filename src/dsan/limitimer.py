@@ -35,7 +35,7 @@ Protocol reference: https://gitlab.com/Depili/limitimer
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import IntEnum
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -446,8 +446,81 @@ def encode_ping() -> bytes:
     return frame(bytes([PING_MSG]))
 
 
+# -- riding through lost packets ------------------------------------------------
+
+def advance(state: LimitimerState, seconds: int) -> LimitimerState:
+    """``state`` as it will be ``seconds`` later if nothing is pressed: running programs
+    count on; one that stops at zero (DIP 5 off) holds at zero."""
+    if seconds <= 0:
+        return state
+    progs = []
+    for p in state.programs:
+        if p.running:
+            elapsed = p.elapsed + seconds
+            if p.total > 0 and not state.continue_after_zero and p.elapsed <= p.total:
+                elapsed = min(elapsed, p.total)
+            p = replace(p, elapsed=elapsed)
+        progs.append(p)
+    return replace(state, programs=tuple(progs))
+
+
+class Flywheel:
+    """Keeps a running Limitimer clock moving through short gaps in its data.
+
+    The console sends several status packets a second; on a noisy line whole seconds
+    of them can fail their checksum, and the clock would hold, then jump. ``update``
+    with each good state; ``view`` gives the state to show: the latest one, moved on by
+    the seconds that should have passed since its time last changed (at most
+    ``max_gap``). The next good packet takes over again.
+    """
+
+    def __init__(self, max_gap: int = 3, grace: float = 0.15):
+        self.max_gap = max_gap
+        self.grace = grace          # how late a new second may be before it is filled in
+        self._state: Optional[LimitimerState] = None
+        self._key = None
+        self._since = 0.0           # when the latest second started
+
+    @property
+    def state(self) -> Optional[LimitimerState]:
+        """The latest state given to ``update``."""
+        return self._state
+
+    def reset(self) -> None:
+        self._state, self._key = None, None
+
+    def _extra(self, now: float) -> int:
+        st = self._state
+        if st is None or not any(p.running for p in st.programs):
+            return 0
+        return max(0, min(self.max_gap, int(now - self._since - self.grace)))
+
+    def update(self, state: Optional[LimitimerState], now: float) -> None:
+        if state is None:
+            self.reset()
+            return
+        key = tuple(p.elapsed for p in state.programs)
+        if key != self._key:
+            ahead = self._extra(now)
+            step = max((b - a for a, b in zip(self._key, key)), default=0) if self._key else 0
+            if 1 <= step <= ahead:
+                # The display already showed this second: keep the second's original start,
+                # so the next one is filled in on time too.
+                self._since += step
+            else:
+                self._since = now
+            self._key = key
+        self._state = state
+
+    def view(self, now: float) -> Optional[LimitimerState]:
+        if self._state is None:
+            return None
+        return advance(self._state, self._extra(now))
+
+
 __all__ = [
-    "BAUDRATE", "BeepType", "Decoder", "LimitimerState", "PacketEvent", "Program",
+    "BAUDRATE", "BeepType", "Decoder", "Flywheel", "LimitimerState", "PacketEvent", "Program",
+    "advance",
     "PING_MSG", "STATUS_MSG", "crc16_modbus", "encode_ping", "encode_status", "frame",
     "annotate_status", "parse_status",
 ]
