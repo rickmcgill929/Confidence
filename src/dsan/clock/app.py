@@ -10,6 +10,7 @@ window, or as a click-through overlay on top of slides.
 """
 from __future__ import annotations
 
+import dataclasses
 import datetime as _dt
 import json
 import os
@@ -132,6 +133,7 @@ class Signals(QObject):
     tc_message = pyqtSignal(str, object, bool)
     osc_message = pyqtSignal(str, object, str)
     update_result = pyqtSignal(object, object, bool)     # UpdateInfo | None, error text | None, manual
+    ports_scanned = pyqtSignal(object)                    # list of PortInfo, from the background scan
 
 
 # ── small widgets ───────────────────────────────────────────────────────────────
@@ -442,6 +444,7 @@ class ControlWindow(QMainWindow):
         self.renderer = Renderer()
         self.sig = Signals()
         self.sig.lt_state.connect(self._on_lt_state)
+        self.sig.ports_scanned.connect(self._on_ports_scanned)
         self.sig.lt_link.connect(self._on_lt_link)
         self.sig.pc_button.connect(self._on_pc_button)
         self.sig.pc_link.connect(self._on_pc_link)
@@ -497,20 +500,66 @@ class ControlWindow(QMainWindow):
         self._tick_timer = QTimer(self)
         self._tick_timer.timeout.connect(self._tick)
         self._tick_timer.start(1000)
+        # Watchdog: notices when the GUI thread was busy long enough to hold back the clock.
+        self._scan_busy = False
+        self._shown_state = None
+        self._wd_last = time.monotonic()
+        self._wd_timer = QTimer(self)
+        self._wd_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._wd_timer.timeout.connect(self._watchdog)
+        self._wd_timer.start(50)
         QGuiApplication.instance().screenAdded.connect(lambda _s: self._screens_changed())
         QGuiApplication.instance().screenRemoved.connect(lambda _s: QTimer.singleShot(0, self._screens_changed))
 
     def _tick(self):
         self._ticks += 1
-        self._update_millumin()
-        self._update_trucue()
+        self._timed("Millumin status", self._update_millumin)
+        self._timed("TruCue status", self._update_trucue)
         if self._ticks % 5 == 0:
-            self._update_remote()
-        self.decklink_panel.update_status()
+            self._timed("browser remote", self._update_remote)
+        self._timed("DeckLink status", self.decklink_panel.update_status)
         if self._ticks % 2 == 0 and not self._detecting:
-            self._refresh_ports()
-        else:
-            self._update_activity()
+            self._scan_ports_in_background()
+        self._timed("activity lines", self._update_activity)
+
+    def _timed(self, what: str, fn) -> None:
+        """Run a periodic GUI job; anything slow enough to delay the clock goes to the debug console."""
+        t0 = time.monotonic()
+        fn()
+        ms = (time.monotonic() - t0) * 1000
+        if ms >= 40:
+            self.debug_tap.gui_stall(ms, what)
+
+    def _watchdog(self):
+        now = time.monotonic()
+        gap = (now - self._wd_last) * 1000
+        self._wd_last = now
+        if gap >= 250:          # the GUI thread couldn't run for this long: screens were frozen
+            self.debug_tap.gui_stall(gap, "GUI thread busy (screen updates held back)")
+
+    def _scan_ports_in_background(self):
+        """Hot-plug re-scan without blocking the GUI: listing ports can take a few hundred ms
+        on some Macs, which used to freeze the clock for that long every 2 seconds."""
+        if self._scan_busy:
+            return
+        self._scan_busy = True
+
+        def run():
+            try:
+                infos = portsmod.list_ports()
+            except Exception:
+                infos = None
+            try:
+                self.sig.ports_scanned.emit(infos)
+            except RuntimeError:        # the window closed while the scan ran
+                pass
+
+        threading.Thread(target=run, name="port-scan", daemon=True).start()
+
+    def _on_ports_scanned(self, infos):
+        self._scan_busy = False
+        if infos is not None and not self._detecting:
+            self._refresh_ports(infos=infos)
 
     def about_box(self) -> QMessageBox:
         box = QMessageBox(self)
@@ -1380,8 +1429,9 @@ class ControlWindow(QMainWindow):
             infos = [p for p in infos if p.is_rs485]
         return sorted(infos, key=lambda p: (not p.is_rs485, p.device))
 
-    def _refresh_ports(self, force: bool = False):
-        infos = portsmod.list_ports()
+    def _refresh_ports(self, force: bool = False, infos=None):
+        if infos is None:
+            infos = portsmod.list_ports()
         sig = tuple(sorted((p.device, p.serial_number, p.location) for p in infos))
         changed = sig != getattr(self, "_ports_sig", None)
         self._ports_sig = sig
@@ -1617,6 +1667,7 @@ class ControlWindow(QMainWindow):
             bus.stop()
         if kind == "lt":
             self.lt_state = None
+            self._shown_state = None
             self.lt_link = LinkState.CLOSED
         else:
             self.pc_link_state = LinkState.CLOSED
@@ -1647,8 +1698,16 @@ class ControlWindow(QMainWindow):
     def _on_lt_state(self, state):
         if self.limitimer is not None:
             self.lt_state = state
-            self._update_dips()
-            self.lt_panel.show_state(state, self.lt_link == LinkState.LIVE)
+            # Paint the new time now instead of at the next 50 ms frame. The rolling sequence
+            # counter changes in every packet, so leave it out of the comparison.
+            shown = dataclasses.replace(state, sequence=0) if state is not None else None
+            if shown != self._shown_state:
+                self._shown_state = shown
+                if self.output.isVisible():
+                    self.output.update()
+                self.preview.update()
+                self._update_dips()
+                self.lt_panel.show_state(state, self.lt_link == LinkState.LIVE)
 
     def _on_lt_link(self, link):
         if self.limitimer is None and link != LinkState.CLOSED:

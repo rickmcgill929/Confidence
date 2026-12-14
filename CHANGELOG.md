@@ -6,6 +6,18 @@ Built apps also carry a build number (date and time of the build), shown in **Ab
 
 ## [Unreleased]
 
+## [0.18.2] — 2026-12-13
+
+### Added
+- **GUI stalls in the debug console.** When the main thread is busy long enough to hold back the clock, the debug console logs a GUI STALL line with how long and what was running.
+- **Mac builds from your own Mac.** `packaging/release_mac.sh vX.Y.Z [--intel]` builds the Mac app on a Mac and attaches it to the GitHub release, for when GitHub has no Mac build machine free.
+
+### Changed
+- **Releases go out without the Mac builds.** When GitHub's Mac builds fail or can't get a machine, the release is still published with Windows and Linux, and the run summary says to add the Mac app with `release_mac.sh`. Re-running a release whose files are already up adds or replaces them rather than failing.
+
+### Fixed
+- **Clock hitches.** The check for plugged-in adapters (every 2 seconds) now runs in the background. On some Macs it took a few hundred milliseconds on the main thread and held the on-screen clock back for that long. A new Limitimer time is now painted as soon as it arrives instead of at the next frame, and the output window's frame timer is more precise.
+
 ## [0.18.1] — 2026-11-18
 
 ### Fixed

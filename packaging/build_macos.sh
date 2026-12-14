@@ -21,7 +21,7 @@ cd "$(dirname "$0")/.."
 
 PY="${PYTHON:-/usr/local/bin/python3}"
 [ -x "$PY" ] || PY="$(command -v python3)"
-VENV=.build-venv
+VENV="${VENV:-.build-venv}"
 
 echo "==> Build environment ($("$PY" --version))"
 [ -d "$VENV" ] || "$PY" -m venv "$VENV"

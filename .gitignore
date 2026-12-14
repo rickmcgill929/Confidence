@@ -6,6 +6,7 @@ dist/
 .pytest_cache/
 .venv/
 .build-venv/
+.build-venv-x86_64/
 .build-venv-linux/
 packaging/icon/Confidence.icns
 .DS_Store

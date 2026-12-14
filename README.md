@@ -423,6 +423,15 @@ git tag v0.7.0 && git push && git push --tags
 
 The tag starts the GitHub workflow: it builds macOS (Apple silicon and Intel; signed, notarized and stapled when the secrets are set), Windows and Linux; makes Sparkle's feeds (`appcast-arm64.xml`, `appcast-x86_64.xml`) and deltas from the previous three releases (`packaging/make_appcast.sh`); and publishes a **Release** with everything and that version's notes from CHANGELOG.md. The app's update feed is `releases/latest/download/appcast-<arch>.xml`, so the newest release is always the one offered.
 
+**When GitHub has no Mac build machine free**, the Mac builds wait about 15 minutes and are cancelled. The release is still published with Windows and Linux, and the run's summary says so. To add the Mac app, build it on your Mac from the release's commit:
+
+```bash
+git pull
+packaging/release_mac.sh v0.7.0 --intel      # --intel: on Apple silicon, also build the Intel app (Rosetta)
+```
+
+It checks that the folder is exactly at that tag with no uncommitted changes, builds with `packaging/build_macos.sh` (including the DeckLink bridge when the SDK is on your Mac), and uploads the `.dmg` and `.zip` to the release, creating the release if it isn't there yet. Needs the GitHub CLI (`brew install gh`, then `gh auth login`). The Intel build uses the python.org Python at `/usr/local/bin/python3`. A Mac build added this way doesn't come with Sparkle feeds, so Macs see the new version through **Check for Updates** and download it from the release page.
+
 ## Limitimer viewer (older single-window app)
 
 `dsan-viewer` is the PyQt6 app: four program displays, DIP switch readout, the Perfect Cue panel, OSC output, a debug console, and Demo mode (the simulator). Its port fields accept `socket://host:port` too.

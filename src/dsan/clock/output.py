@@ -72,6 +72,7 @@ class OutputWindow(QWidget):
         self.resize(960, 540)
         self.setStyleSheet("background: black;")
         self._timer = QTimer(self)
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)   # coarse timers may slip a frame or two
         self._timer.timeout.connect(self.update)
         self._timer.start(50)   # 20 fps: smooth blinking and clock seconds
 

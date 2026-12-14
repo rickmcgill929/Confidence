@@ -116,7 +116,10 @@ jobs:
           if-no-files-found: ignore
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Publishes even when GitHub has no Mac build machine free (the Mac builds then fail or
+    # are cancelled): the release goes out with Windows and Linux, and
+    # packaging/release_mac.sh adds the Mac app from a Mac.
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.windows.result == 'success' && needs.linux.result == 'success' }}
     needs: [macos, windows, linux, appcast]
     runs-on: ubuntu-latest
     permissions:
@@ -136,5 +139,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" artifacts/* \
-            --title "Confidence ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            # already published (e.g. by packaging/release_mac.sh, or an earlier attempt): add these files
+            gh release upload "$GITHUB_REF_NAME" artifacts/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" artifacts/* \
+              --title "Confidence ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag
+          fi
+      - name: Mac builds missing
+        if: needs.macos.result != 'success'
+        run: |
+          MSG="GitHub couldn't build the Mac app (no Mac build machine free). On a Mac, from this commit: packaging/release_mac.sh $GITHUB_REF_NAME --intel"
+          echo "::warning::$MSG"
+          echo "$MSG" >> "$GITHUB_STEP_SUMMARY"

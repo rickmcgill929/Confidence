@@ -63,6 +63,7 @@ class DebugTap:
         self.pc_buttons = 0
         self.pc_unknown = 0
         self.pc_last: Optional[Tuple[float, str]] = None
+        self.stalls = 0
 
     def _put(self, kind: str, obj) -> None:
         if not self.enabled:
@@ -83,6 +84,11 @@ class DebugTap:
     def trucue(self, address: str, args: tuple, used: bool) -> None:
         """An OSC message received from TruCue (logged as a TC line)."""
         self._put("tc-osc", (address, args, used))
+
+    def gui_stall(self, ms: float, what: str) -> None:
+        """The GUI thread was busy: the clock on screen was held back for about ``ms``."""
+        self.stalls += 1
+        self._put("gui-stall", (ms, what))
 
     def drain(self) -> List[Tuple[float, str, object]]:
         with self._lock:
@@ -322,6 +328,10 @@ class DebugWindow(QWidget):
         if kind.startswith("lt") and not self.f_lt.isChecked():
             return out
         if kind.startswith("pc") and not self.f_pc.isChecked():
+            return out
+        if kind == "gui-stall":
+            ms, what = obj
+            out.append(f"{ts}  GUI STALL  {ms:.0f} ms · {what}")
             return out
         if kind == "lt-raw":
             if self.f_raw.isChecked():
