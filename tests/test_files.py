@@ -72,6 +72,7 @@ def test_combo_popup_fits_longest_item(qapp, monkeypatch):
     w.show()
     c = w.preset_combo
     assert isinstance(c, Combo)
+    c.before_popup = None                                  # keep the items added below
     c.setFixedWidth(120)                                   # as narrow as in the bug report
     c.showPopup()
     fm = c.view().fontMetrics()
@@ -84,3 +85,44 @@ def test_combo_popup_fits_longest_item(qapp, monkeypatch):
     c.hidePopup()
     w.close()
     QSettings("TRUCUE", "DSANClockCombo").clear()
+
+
+def test_saved_layouts_are_in_the_dropdown(qapp, tmp_path, monkeypatch):
+    from PyQt6.QtCore import QSettings
+    import dsan.clock.app as appmod
+    from dsan.clock import files
+    from dsan.clock.layout import PRESETS
+    real = QSettings
+    QSettings("TRUCUE", "DSANClockSaved").clear()
+    monkeypatch.setattr(appmod, "QSettings", lambda *_a: real("TRUCUE", "DSANClockSaved"))
+    monkeypatch.setattr(files, "_settings", lambda: real("TRUCUE", "DSANClockSaved"))
+    folder = tmp_path / "layouts"
+    folder.mkdir()
+    real("TRUCUE", "DSANClockSaved").setValue("files/last_dir/layouts", str(folder))
+    lay = PRESETS["Limitimer + Millumin"]()
+    lay.name = "Ballroom A"
+    lay.save(str(folder / "Ballroom A.json"))
+    (folder / "notes.txt").write_text("not a layout")
+    w = appmod.ControlWindow()
+    c = w.preset_combo
+    labels = [c.itemText(i) for i in range(c.count())]
+    assert labels[0] == "Load a layout…"
+    assert labels[1:1 + len(PRESETS)] == list(PRESETS)
+    assert "Saved layouts" in labels and labels[-1] == "Ballroom A" and "notes" not in labels
+    head = labels.index("Saved layouts")
+    assert not c.model().item(head).isEnabled()           # a heading, not a choice
+
+    PRESETS["Confidence monitor"]().save(str(folder / "Lobby.json"))   # saved later: shows on next open
+    c.showPopup(); c.hidePopup()
+    assert [c.itemText(i) for i in range(c.count())][-2:] == ["Ballroom A", "Lobby"]
+
+    i = c.findData("file:Ballroom A.json")
+    c.activated.emit(i)
+    assert w.layout_obj.name == "Ballroom A"
+    assert w.layout_path == str(folder / "Ballroom A.json")   # Save writes back to that file
+    assert c.currentIndex() == 0
+
+    c.activated.emit(c.findData("preset:Corner overlay"))
+    assert w.layout_obj.name == "Corner overlay" and w.layout_path is None
+    w.close()
+    QSettings("TRUCUE", "DSANClockSaved").clear()

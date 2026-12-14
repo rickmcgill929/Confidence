@@ -41,6 +41,18 @@ def _remember(kind: str, path: str) -> None:
     _settings().setValue(_KEY + kind, os.path.dirname(path))
 
 
+def saved_layouts(limit: int = 200) -> list:
+    """Layout files (.json) in the layouts folder — the folder layouts were last saved to
+    or opened from — sorted by name."""
+    folder = last_dir("layouts")
+    try:
+        names = [f for f in os.listdir(folder)
+                 if f.lower().endswith(".json") and not f.startswith(".") and os.path.isfile(os.path.join(folder, f))]
+    except OSError:
+        return []
+    return sorted(names, key=str.lower)[:limit]
+
+
 def absolute(path: str, kind: str) -> str:
     path = os.path.expanduser(path)
     return path if os.path.isabs(path) else os.path.join(last_dir(kind), path)

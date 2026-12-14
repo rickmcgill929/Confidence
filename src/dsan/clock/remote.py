@@ -197,11 +197,7 @@ class RemoteAPI:
 
     def saved_layouts(self) -> List[str]:
         from . import files
-        folder = files.last_dir("layouts")
-        try:
-            return sorted(f for f in os.listdir(folder) if f.lower().endswith(".json"))[:200]
-        except OSError:
-            return []
+        return files.saved_layouts()
 
     # -- actions ---------------------------------------------------------------
 

@@ -22,7 +22,11 @@ class Combo(QComboBox):
             if self.count() > self.maxVisibleItems() else 0
         return text + icon + frame + scroll + 48       # room for the check mark and margins
 
+    before_popup = None     # optional callable that refills the items just before the list opens
+
     def showPopup(self):
+        if callable(self.before_popup):
+            self.before_popup()
         self.view().setMinimumWidth(max(self.width(), self.popup_width()))
         super().showPopup()
 

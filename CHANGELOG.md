@@ -6,6 +6,11 @@ Built apps also carry a build number (date and time of the build), shown in **Ab
 
 ## [Unreleased]
 
+## [0.20.0] — 2026-12-14
+
+### Added
+- **Saved layouts in the layout dropdown.** The dropdown above the preview (now labelled **Layout**) lists the built-in presets and then, under **Saved layouts**, every layout file in your layouts folder — the folder you last saved a layout to or opened one from, Documents/Confidence to start with. Picking one opens it, and **Save** writes back to that file. The list is re-read each time the dropdown opens, so a layout you just saved is there straight away.
+
 ## [0.19.1] — 2026-12-13
 
 ### Fixed

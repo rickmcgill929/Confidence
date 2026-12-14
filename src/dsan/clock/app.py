@@ -761,11 +761,10 @@ class ControlWindow(QMainWindow):
         rv = QVBoxLayout(right)
         rv.setContentsMargins(4, 8, 8, 8)
         bar = QHBoxLayout()
-        bar.addWidget(QLabel("Preset:"))
+        bar.addWidget(QLabel("Layout:"))
         self.preset_combo = Combo()
-        self.preset_combo.addItem("Load a preset…", None)
-        for name in PRESETS:
-            self.preset_combo.addItem(name, name)
+        self.preset_combo.before_popup = self._fill_layout_combo
+        self._fill_layout_combo()
         self.preset_combo.activated.connect(self._load_preset)
         bar.addWidget(self.preset_combo)
         for text, slot in (("Open…", self._open_layout), ("Save", self._save_layout),
@@ -2058,10 +2057,37 @@ class ControlWindow(QMainWindow):
         where = os.path.basename(self.layout_path) if self.layout_path else "not saved to a file"
         self.layout_label.set_full_text(f"{self.layout_obj.name} — {where}")
 
+    def _fill_layout_combo(self):
+        """Built-in presets, then the layouts saved in the layouts folder."""
+        c = self.preset_combo
+        c.blockSignals(True)
+        c.clear()
+        c.addItem("Load a layout…", None)
+        for name in PRESETS:
+            c.addItem(name, "preset:" + name)
+        saved = files.saved_layouts()
+        if saved:
+            c.insertSeparator(c.count())
+            c.addItem("Saved layouts", None)
+            head = c.model().item(c.count() - 1)
+            head.setEnabled(False)
+            for f in saved:
+                c.addItem(os.path.splitext(f)[0], "file:" + f)
+        c.setCurrentIndex(0)
+        c.blockSignals(False)
+
     def _load_preset(self, index: int):
-        name = self.preset_combo.itemData(index)
+        data = self.preset_combo.itemData(index) or ""
         self.preset_combo.setCurrentIndex(0)
-        if not name:
+        if data.startswith("file:"):
+            path = os.path.join(files.last_dir("layouts"), data[5:])
+            try:
+                self._set_layout(Layout.load(path), path)
+            except Exception as e:
+                QMessageBox.warning(self, "Open layout", f"Couldn't open {path}:\n{e}")
+            return
+        name = data[7:] if data.startswith("preset:") else ""
+        if name not in PRESETS:
             return
         self._set_layout(PRESETS[name]())
         if name == "Corner overlay" and self.mode_combo.currentData() != "overlay":
