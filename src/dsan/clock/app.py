@@ -264,7 +264,8 @@ class PropertyEditor(QWidget):
             hint = QLabel("Limitimer: {program}  {n}  {mode}\nMillumin: {clip}  {layer}  {column}  {trt}  "
                           "{remaining}  {elapsed}  {state}  {playmode}\nTruCue: {tc_clip}  {tc_index}  {tc_next}  "
                           "{tc_prev}  {tc_remaining}  {tc_elapsed}  {tc_trt}  {tc_state}  {tc_playmode}  "
-                          "{tc_bookmark}  {tc_bookmark_remaining}  {tc_volume}")
+                          "{tc_bookmark}  {tc_bookmark_remaining}  {tc_volume}\nOSC: {osc:/address} (latest "
+                          "values there, on any port the OSC monitor sees)  {osc:/address#2} (just the 2nd)")
             hint.setWordWrap(True)
             hint.setObjectName("dim")
             self._form.addRow("", hint)
@@ -691,7 +692,7 @@ class ControlWindow(QMainWindow):
         return Frame(state=state, link=self.lt_link, cue=self.cue, message=self.message,
                      millumin=mm, mm_yellow=self.mm_yellow.value(), mm_red=self.mm_red.value(),
                      trucue=tc, tc_yellow=self.tc_yellow.value(), tc_red=self.tc_red.value(),
-                     now=now, wall=_dt.datetime.now())
+                     osc=self.osc_log, now=now, wall=_dt.datetime.now())
 
     def _aspect(self) -> float:
         g = self._selected_screen().geometry()

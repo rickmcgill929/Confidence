@@ -149,3 +149,31 @@ def test_trucue_and_millumin_messages_reach_the_monitor(qapp, make_window):
     w._on_mm_message("/millumin/selectedLayer/media/time", (12.5, 60.0), True)
     srcs = {s.address: s.source for s in w.osc_log.addresses()}
     assert srcs == {"/trucue/clip": "TruCue", "/millumin/selectedLayer/media/time": "Millumin"}
+
+
+def test_label_tokens_show_osc_values():
+    from dsan.clock.layout import expand_tokens
+    from dsan.oscmon import display_args
+    log = OscMonitorLog()
+    log.add("x", "/ch/1/fader", (0.753211,))
+    log.add("x", "/stage/title", ("Keynote: {clip}",))
+    log.add("x", "/pos", (12, 0.5, "left"))
+    ex = lambda t: expand_tokens(t, None, None, osc=log)
+    assert ex("Fader {osc:/ch/1/fader}") == "Fader 0.753"
+    assert ex("{osc:/stage/title}") == "Keynote: {clip}"           # text from OSC isn't expanded again
+    assert ex("{osc:/pos}") == "12 0.5 left"
+    assert ex("{osc:/pos#3} / {osc:/pos#1}") == "left / 12"
+    assert ex("[{osc:/pos#9}] [{osc:/missing}]") == "[] []"        # nothing there: empty
+    assert ex("{osc:bad}") == "{osc:bad}"                          # not an address: left alone
+    assert expand_tokens("{osc:/a}", None, None, osc={"/a": [1, True]}) == "1 true"
+    assert expand_tokens("{osc:/a}", None, None) == ""
+    assert display_args((), None) == ""
+
+
+def test_labels_read_the_monitor_log(qapp, make_window):
+    w = make_window()
+    assert w.frame().osc is w.osc_log
+    w.osc_log.add("Monitor 9100", "/show/segment", ("Awards",))
+    from dsan.clock.layout import expand_tokens
+    assert expand_tokens("Now: {osc:/show/segment}", None, None, osc=w.frame().osc) == "Now: Awards"
+    w.osc_log.clear()

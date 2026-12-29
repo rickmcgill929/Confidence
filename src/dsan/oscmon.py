@@ -66,6 +66,16 @@ def format_value(a) -> str:
     return str(a)
 
 
+def display_args(args: tuple, index: Optional[int] = None) -> str:
+    """Values for showing on screen (a label): text as it is, numbers tidied, values
+    separated by spaces. ``index`` (1-based) picks one value; empty if there's none."""
+    if index is not None:
+        if not 1 <= index <= len(args):
+            return ""
+        args = (args[index - 1],)
+    return " ".join(a if isinstance(a, str) else format_value(a) for a in args)
+
+
 def format_args(args: tuple, limit: int = 300) -> str:
     text = " ".join(format_value(a) for a in args)
     return text if len(text) <= limit else text[: limit - 1] + "…"
@@ -113,6 +123,12 @@ class OscMonitorLog:
     def addresses(self) -> List[AddressStat]:
         with self._lock:
             return sorted(self._stats.values(), key=lambda s: s.address.lower())
+
+    def get(self, address: str, default=None):
+        """The latest values received at ``address`` (a tuple), or ``default``."""
+        with self._lock:
+            st = self._stats.get(address)
+            return st.args if st is not None else default
 
     def clear(self) -> None:
         with self._lock:
@@ -173,4 +189,4 @@ class OscMonitorReceiver:
 
 
 __all__ = ["AddressStat", "Entry", "OscMonitorLog", "OscMonitorReceiver", "RATE_WINDOW",
-           "format_args", "format_value"]
+           "display_args", "format_args", "format_value"]

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import uuid
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Dict, List, Optional
@@ -277,8 +278,12 @@ def trucue_tokens(view: Optional[TruCueView]) -> Dict[str, str]:
             "tc_volume": vol.replace("+0 dB", "0 dB")}
 
 
+_OSC_TOKEN = re.compile(r"\{osc:(/[^}#\s]*)(?:#(\d+))?\}")
+
+
 def expand_tokens(text: str, state: Optional[LimitimerState], program: Optional[Program],
-                  millumin: Optional[MilluminView] = None, trucue: Optional[TruCueView] = None) -> str:
+                  millumin: Optional[MilluminView] = None, trucue: Optional[TruCueView] = None,
+                  osc=None) -> str:
     """Label tokens: {program} → 'PROGRAM 2', {n} → '2', {mode} → 'COUNTDOWN' / 'COUNT UP'.
 
     Millumin: {clip} {layer} {column} {trt} {remaining} {elapsed} {state} (PLAYING / PAUSED /
@@ -288,6 +293,10 @@ def expand_tokens(text: str, state: Optional[LimitimerState], program: Optional[
     TruCue: {tc_clip} {tc_index} {tc_next} {tc_prev} {tc_remaining} {tc_elapsed} {tc_trt}
     {tc_state} (PLAYING / PAUSED) {tc_playmode} (LOOP / AUTO NEXT / AUTO FIRST) {tc_bookmark}
     {tc_bookmark_remaining} {tc_volume}. All empty when no clip is loaded.
+
+    OSC: {osc:/address} → the latest values received at that address (on any port the OSC
+    monitor sees), {osc:/address#2} → just the second value. Empty until something arrives.
+    ``osc`` looks values up by address: the OSC monitor log, or a dict.
     """
     n = str(program.number) if program else "-"
     mode = "" if state is None else ("COUNTDOWN" if state.count_down else "COUNT UP")
@@ -300,6 +309,13 @@ def expand_tokens(text: str, state: Optional[LimitimerState], program: Optional[
     if "{" in text:
         for k, v in millumin_tokens(millumin).items():
             text = text.replace("{" + k + "}", v)
+    if "{osc:" in text:                     # last, so text that arrives over OSC isn't expanded again
+        from ..oscmon import display_args
+
+        def osc_value(m):
+            args = osc.get(m.group(1)) if osc is not None else None
+            return "" if args is None else display_args(tuple(args), int(m.group(2)) if m.group(2) else None)
+        text = _OSC_TOKEN.sub(osc_value, text)
     return text
 
 

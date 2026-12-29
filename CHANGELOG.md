@@ -6,6 +6,11 @@ Built apps also carry a build number (date and time of the build), shown in **Ab
 
 ## [Unreleased]
 
+## [0.22.0] — 2026-12-28
+
+### Added
+- **OSC values in labels.** `{osc:/address}` shows the latest values received at that address, and `{osc:/address#2}` just the second one — anything the OSC monitor sees, on Confidence's own OSC ports or the monitor port. Empty until something arrives; text that arrives over OSC is shown as it is.
+
 ## [0.21.1] — 2026-12-28
 
 ### Fixed

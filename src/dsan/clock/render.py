@@ -57,6 +57,7 @@ class Frame:
     tc_red: float = 10.0             # … and red
     mm_yellow: float = 30.0          # Millumin: seconds left that turn timers yellow …
     mm_red: float = 10.0             # … and red
+    osc: Optional[object] = None     # latest OSC values by address, for {osc:/…} label tokens
     now: float = field(default_factory=time.monotonic)
     wall: _dt.datetime = field(default_factory=_dt.datetime.now)
 
@@ -447,9 +448,10 @@ class Renderer:
     def _draw_label(self, p, rect, e, layout, frame, blink_on, slow_on, editing):
         self._bg(p, rect, e)
         prog = resolve_program(frame.state, e.source)
-        text = expand_tokens(e.text, frame.state, prog, frame.millumin, frame.trucue)
+        text = expand_tokens(e.text, frame.state, prog, frame.millumin, frame.trucue, frame.osc)
         if frame.state is None and "{" in e.text:
-            text = expand_tokens(e.text, None, None, frame.millumin, frame.trucue).replace("PROGRAM -", "PROGRAM")
+            text = expand_tokens(e.text, None, None, frame.millumin, frame.trucue,
+                                 frame.osc).replace("PROGRAM -", "PROGRAM")
         self._text(p, rect, text, e, self.qcolor(e.color), digits=False)
 
     def _draw_message(self, p, rect, e, layout, frame, blink_on, slow_on, editing):

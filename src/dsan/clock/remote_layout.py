@@ -72,7 +72,7 @@ def schema(families: List[str]) -> Dict[str, Any]:
         "label_tokens": "Limitimer: {program} {n} {mode} · Millumin: {clip} {layer} {column} {trt} {remaining} "
                         "{elapsed} {state} {playmode} · TruCue: {tc_clip} {tc_index} {tc_next} {tc_prev} "
                         "{tc_remaining} {tc_elapsed} {tc_trt} {tc_state} {tc_playmode} {tc_bookmark} "
-                        "{tc_bookmark_remaining} {tc_volume}",
+                        "{tc_bookmark_remaining} {tc_volume} · OSC: {osc:/address} {osc:/address#2}",
     }
 
 
