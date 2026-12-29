@@ -171,3 +171,17 @@ def test_app_update_flow(qapp, monkeypatch):
     assert real("TRUCUE", "ConfTestUpd").value("updates/auto", type=bool) is False
     w.close()
     QSettings("TRUCUE", "ConfTestUpd").clear()
+
+
+def test_intel_copy_under_rosetta_is_offered_the_apple_silicon_build(monkeypatch):
+    assert updates.platform_key("darwin", "x86_64", translated=True) == "macOS-arm64"
+    assert updates.platform_key("darwin", "x86_64", translated=False) == "macOS-x86_64"
+    monkeypatch.setattr(updates, "running_under_rosetta", lambda: True)
+    assert updates.platform_key("darwin", "x86_64") == "macOS-arm64"
+    assert updates.platform_key("linux", "x86_64") == "Linux-x86_64"     # only a Mac question
+
+
+def test_rosetta_check_is_false_off_a_mac():
+    import sys
+    if sys.platform != "darwin":
+        assert updates.running_under_rosetta() is False

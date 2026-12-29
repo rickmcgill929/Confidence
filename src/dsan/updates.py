@@ -50,12 +50,38 @@ def is_newer(latest: str, current: str = __version__) -> bool:
     return parse_version(latest) > parse_version(current)
 
 
-def platform_key(system: Optional[str] = None, machine: Optional[str] = None) -> str:
-    """The asset name fragment for this computer: macOS-arm64, macOS-x86_64, Windows, Linux-x86_64…"""
+def running_under_rosetta() -> bool:
+    """True when this process is an Intel build translated by Rosetta on an Apple silicon Mac
+    (``platform.machine()`` then says x86_64)."""
+    if sys.platform != "darwin":
+        return False
+    try:
+        import ctypes
+        import ctypes.util
+        libc = ctypes.CDLL(ctypes.util.find_library("c"))
+        val = ctypes.c_int(0)
+        size = ctypes.c_size_t(ctypes.sizeof(val))
+        if libc.sysctlbyname(b"sysctl.proc_translated", ctypes.byref(val), ctypes.byref(size), None, 0) != 0:
+            return False                     # the key doesn't exist on Intel Macs
+        return val.value == 1
+    except Exception:
+        return False
+
+
+def platform_key(system: Optional[str] = None, machine: Optional[str] = None,
+                 translated: Optional[bool] = None) -> str:
+    """The asset name fragment for this computer: macOS-arm64, macOS-x86_64, Windows, Linux-x86_64…
+
+    An Intel copy running under Rosetta gets the Apple silicon build, so updating moves
+    it to the native app instead of keeping it on Intel."""
     system = system or sys.platform
     machine = (machine or platform.machine()).lower()
     if system == "darwin":
-        return "macOS-arm64" if machine in ("arm64", "aarch64") else "macOS-x86_64"
+        if machine in ("arm64", "aarch64"):
+            return "macOS-arm64"
+        if translated is None:
+            translated = running_under_rosetta()
+        return "macOS-arm64" if translated else "macOS-x86_64"
     if system.startswith("win"):
         return "Windows"
     arch = {"amd64": "x86_64", "arm64": "aarch64"}.get(machine, machine)
@@ -145,5 +171,5 @@ def check(repo: str = REPO, current: str = __version__, timeout: float = TIMEOUT
     return from_release(fetch_latest(repo, timeout), current)
 
 
-__all__ = ["REPO", "Asset", "UpdateError", "UpdateInfo", "check", "fetch_latest", "from_release",
+__all__ = ["running_under_rosetta", "REPO", "Asset", "UpdateError", "UpdateInfo", "check", "fetch_latest", "from_release",
            "is_newer", "parse_version", "platform_key"]

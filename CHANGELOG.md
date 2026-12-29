@@ -6,6 +6,11 @@ Built apps also carry a build number (date and time of the build), shown in **Ab
 
 ## [Unreleased]
 
+## [0.21.1] — 2026-12-28
+
+### Fixed
+- **Intel copies on Apple silicon update to the Apple silicon build.** Under Rosetta, Python reports the Mac as Intel, so an Intel copy of Confidence on an Apple silicon Mac was offered the Intel download again and never moved to the native app. Confidence now asks macOS whether it is being translated. Rosetta goes away for apps in macOS 28.
+
 ## [0.21.0] — 2026-12-28
 
 ### Added
