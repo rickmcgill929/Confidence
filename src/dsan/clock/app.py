@@ -43,6 +43,7 @@ from . import align as al
 from . import files
 from .widgets import Combo, ElidingLabel, FlowLayout
 from .debug import DebugTap, DebugWindow
+from ..oscmon import OscMonitorLog, OscMonitorReceiver
 from .decklink_panel import DeckLinkPanel
 from .ltcontrol import LimitimerPanel
 from ..emulator import LimitimerBus
@@ -484,6 +485,10 @@ class ControlWindow(QMainWindow):
         self.history = History()
         self.debug_tap = DebugTap()
         self.debug_window: Optional[DebugWindow] = None
+        self.osc_log = OscMonitorLog()          # every OSC message that reaches Confidence
+        self.oscmon_rx: Optional[OscMonitorReceiver] = None
+        self.oscmon_port = 9100
+        self.oscmon_window = None
         self._committed: Optional[dict] = None
         self.layout_path: Optional[str] = None
 
@@ -628,6 +633,52 @@ class ControlWindow(QMainWindow):
         self.debug_window.raise_()
         self.debug_window.activateWindow()
 
+    # ── OSC monitor ─────────────────────────────────────────────────────────────
+
+    def show_osc_monitor(self):
+        if self.oscmon_window is None:
+            from .oscmon_window import OscMonitorWindow
+            self.oscmon_window = OscMonitorWindow(self.osc_log, self._oscmon_listen, self._oscmon_stop,
+                                                  self._oscmon_status, port=self.oscmon_port,
+                                                  listening=self.oscmon_rx is not None)
+            self.oscmon_window.setStyleSheet(_STYLE)
+        self.oscmon_window.show()
+        self.oscmon_window.raise_()
+        self.oscmon_window.activateWindow()
+
+    def _oscmon_listen(self, port: int) -> Optional[str]:
+        """Start the monitor port; an error text if it can't."""
+        self._oscmon_stop()
+        if not OSC_AVAILABLE:
+            return "python-osc isn't installed"
+        clash = {"OSC in": self.osc_in, "TruCue": self.tc_rx, "Millumin": self.mm_rx}
+        for name, rx in clash.items():
+            if rx is not None and getattr(rx, "port", None) == port:
+                return f"Port {port} is already Confidence's {name} port — its messages show here anyway"
+        try:
+            self.oscmon_rx = OscMonitorReceiver(port, self.osc_log)
+        except OSError as e:
+            return f"Can't listen on {port}: {e.strerror or e}"
+        self.oscmon_port = port
+        return None
+
+    def _oscmon_stop(self):
+        if self.oscmon_rx is not None:
+            self.oscmon_rx.close()
+            self.oscmon_rx = None
+
+    def _oscmon_status(self) -> str:
+        parts = []
+        if self.oscmon_rx is not None:
+            parts.append(f"monitor port {self.oscmon_rx.port}")
+        for name, rx in (("OSC in", self.osc_in), ("TruCue", self.tc_rx), ("Millumin", self.mm_rx)):
+            if rx is not None:
+                parts.append(f"{name} {rx.port}")
+        if not parts:
+            return ("Not listening anywhere yet — tick Listen on UDP port, or turn on Receive OSC, "
+                    "TruCue or Millumin")
+        return "Showing everything that arrives on " + ", ".join(parts)
+
     # ── data for painting ────────────────────────────────────────────────────────
 
     def frame(self) -> Frame:
@@ -706,6 +757,11 @@ class ControlWindow(QMainWindow):
         self.debug_action.setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)  # also from the console itself
         self.debug_action.triggered.connect(self.show_debug)
         devices_menu.addAction(self.debug_action)
+        self.oscmon_action = QAction("OSC monitor", self)
+        self.oscmon_action.setShortcut("Ctrl+Shift+O")      # ⇧⌘O on macOS
+        self.oscmon_action.setToolTip("See every OSC message that reaches this computer's Confidence ports")
+        self.oscmon_action.triggered.connect(self.show_osc_monitor)
+        devices_menu.addAction(self.oscmon_action)
 
         edit_menu = self.menuBar().addMenu("Edit")
         self.undo_action = QAction("Undo", self)
@@ -1096,6 +1152,11 @@ class ControlWindow(QMainWindow):
         form.addRow(self.osc_in_enable)
         form.addRow("Listen port", self.osc_in_port)
         form.addRow(self.osc_in_status)
+        mon = QPushButton("OSC monitor…")
+        mon.setToolTip("See every OSC message that arrives: on these ports, TruCue's, Millumin's, "
+                       "or a port that only listens")
+        mon.clicked.connect(self.show_osc_monitor)
+        form.addRow(mon)
         self.osc_prefix.textChanged.connect(
             lambda t: self.osc_in and setattr(self.osc_in, "prefix", (t or "/dsan").rstrip("/")))
         self.sig.osc_press.connect(lambda b: self._on_pc_button(b, test=True))
@@ -1297,6 +1358,7 @@ class ControlWindow(QMainWindow):
         self._update_trucue()
 
     def _on_tc_message(self, address: str, args, used: bool):
+        self.osc_log.add(f"TruCue {self.tc_rx.port}" if self.tc_rx else "TruCue", address, args)
         self.debug_tap.trucue(address, tuple(args), used)
 
     def _update_trucue(self):
@@ -1390,6 +1452,7 @@ class ControlWindow(QMainWindow):
         self._update_millumin()
 
     def _on_mm_message(self, address: str, args, used: bool):
+        self.osc_log.add(f"Millumin {self.mm_rx.port}" if self.mm_rx else "Millumin", address, args)
         self.debug_tap.millumin(address, tuple(args), used)
 
     def _update_millumin(self):
@@ -2014,6 +2077,7 @@ class ControlWindow(QMainWindow):
     def _on_osc_message(self, address: str, args, result: str):
         if self.osc_in is None:
             return
+        self.osc_log.add(f"OSC in {self.osc_in.port}", address, args)
         self.debug_tap.osc_in(address, tuple(args), result)
         shown = " ".join(str(a) for a in args)
         self.osc_in_status.setText(f"Listening on UDP {self.osc_in.port} · {self.osc_in.received} received\n"
@@ -2552,6 +2616,9 @@ class ControlWindow(QMainWindow):
             self.remote_enable.setChecked(True)
         if OSC_AVAILABLE and s.value("osc/in_enabled", False, type=bool):
             self.osc_in_enable.setChecked(True)
+        self.oscmon_port = s.value("oscmon/port", 9100, type=int)
+        if OSC_AVAILABLE and s.value("oscmon/enabled", False, type=bool):
+            self._oscmon_listen(self.oscmon_port)
         if s.value("output/visible", True, type=bool):
             QTimer.singleShot(0, lambda: self.show_output_btn.setChecked(True))
         self.decklink_panel.load(s)
@@ -2689,6 +2756,10 @@ class ControlWindow(QMainWindow):
         s.setValue("remote/name", self.remote_name.text().strip())
         s.setValue("remote/enabled", self.remote_enable.isChecked())
         s.setValue("osc/in_enabled", self.osc_in_enable.isChecked())
+        s.setValue("oscmon/enabled", self.oscmon_rx is not None)
+        if self.oscmon_window is not None and self.oscmon_rx is None:
+            self.oscmon_port = self.oscmon_window.port.value()
+        s.setValue("oscmon/port", self.oscmon_port)
         self.decklink_panel.save(s)
         self._autosave_layout()
 
@@ -2712,6 +2783,9 @@ class ControlWindow(QMainWindow):
         if self.osc_in:
             self.osc_in.close()
             self.osc_in = None
+        self._oscmon_stop()
+        if self.oscmon_window is not None:
+            self.oscmon_window.close()
         if self.osc:
             self.osc.close()
         self.output.close()

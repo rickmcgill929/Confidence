@@ -163,7 +163,7 @@ def test_debug_shortcut_and_devices_menu(qapp, monkeypatch):
     assert w.debug_action.shortcut().toString() == "Ctrl+D"            # ⌘D on macOS
     menus = {a.text(): a.menu() for a in w.menuBar().actions()}
     dev = [a.text() for a in menus["Devices"].actions() if a.text()]
-    assert dev == ["Detect adapters", "Swap Limitimer and Perfect Cue adapters", "Debug console"]
+    assert dev == ["Detect adapters", "Swap Limitimer and Perfect Cue adapters", "Debug console", "OSC monitor"]
     edit_keys = {a.text(): a.shortcut().toString() for a in menus["Edit"].actions()}
     assert edit_keys["Duplicate"] == "Ctrl+Shift+D"                     # no clash with ⌘D
     from PyQt6.QtWidgets import QPushButton

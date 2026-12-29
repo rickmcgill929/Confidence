@@ -6,6 +6,11 @@ Built apps also carry a build number (date and time of the build), shown in **Ab
 
 ## [Unreleased]
 
+## [0.21.0] — 2026-12-28
+
+### Added
+- **OSC monitor.** Devices → OSC monitor (⇧⌘O), or **OSC monitor…** in the OSC box, shows every OSC message that reaches Confidence — on its Receive OSC, TruCue and Millumin ports, and on an optional port that only listens (9100 to start with) for OSC that isn't meant for Confidence. A table shows each address's last value, count, rate, sender and when it last arrived; a log underneath lists every message. Filter, Pause and Clear; text values are quoted so `"12"` and `12` can be told apart.
+
 ## [0.20.0] — 2026-12-14
 
 ### Added

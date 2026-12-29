@@ -230,6 +230,10 @@ Confidence can show what [TRUCUE](https://trucue.io) is playing. Tick **Receive 
 - TruCue doesn't send a clip's length, so duration (TRT, progress bars) is estimated from the countdown — exact when the clip was loaded from the top.
 - The debug console (⌘D) logs TruCue messages as `TC OSC` lines (only changes, or every message with *Raw bytes* on).
 
+### OSC monitor — see any OSC message
+
+**Devices → OSC monitor** (⇧⌘O), or **OSC monitor…** in the OSC box, shows every OSC message that reaches Confidence: a table with one row per address (last value, how many, how often, who sent it, when) and a scrolling log underneath, with a filter, **Pause** and **Clear**. It covers Confidence's own ports (Receive OSC, TruCue, Millumin), and **Listen on UDP port** adds a port that only records what arrives (9100 to start with), for OSC that isn't meant for Confidence: point a console, a show controller or Companion at this computer and that port to see exactly what it sends. Text values are shown in quotes, so `"12"` and `12` can be told apart. Messages are recorded even while the window is closed or paused (the last 5,000). In code: `dsan.oscmon.OscMonitorLog` and `OscMonitorReceiver`.
+
 ## Confidence: show clock for Limitimer, Perfect Cue, Millumin and TruCue
 
 <picture>
