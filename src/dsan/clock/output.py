@@ -37,6 +37,10 @@ def _mac_window(widget: QWidget, *, level: int, click_through: bool) -> bool:
     """
     if sys.platform != "darwin":
         return False
+    if QGuiApplication.platformName() != "cocoa":
+        # Only a real macOS window has an NSView behind winId(): under "offscreen" (the
+        # tests) it's a placeholder, and handing that to macOS crashes Python.
+        return False
     try:
         import objc  # type: ignore
         view = objc.objc_object(c_void_p=int(widget.winId()))

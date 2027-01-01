@@ -62,6 +62,7 @@ PAGE = r"""<!doctype html>
   .msgon { color: var(--yellow); }
   #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #2A1214;
     color: #FFB3B3; border: 1px solid var(--red); padding: 10px 16px; border-radius: 10px; display: none; max-width: 90vw; z-index: 20; }
+  #toast.ok { background: #0F2419; color: #9FF0C4; border-color: var(--green); }
   #pin { position: fixed; inset: 0; background: rgba(5,7,10,.85); display: none; align-items: center; justify-content: center; z-index: 30; }
   #pin form { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 22px; width: min(92vw, 340px); }
   #pin input { width: 100%; font-size: 22px; letter-spacing: 6px; text-align: center; margin: 12px 0; }
@@ -126,7 +127,8 @@ PAGE = r"""<!doctype html>
     <h2>Output</h2>
     <div class="row"><label for="mode">Mode</label><select class="grow" id="mode"></select></div>
     <div class="row"><label for="screen">Display</label><select class="grow" id="screen"></select></div>
-    <div class="row"><button id="showout">Show output</button></div>
+    <div class="row"><button id="showout">Show output</button>
+      <button id="savestartup" title="Save the mode, the display and whether the output is showing, so they come back after a restart">Save startup settings</button></div>
   </section>
 
   <section id="dl">
@@ -230,8 +232,8 @@ let state = null, pin = "";
 try { pin = localStorage.getItem("confidence_pin") || ""; } catch (e) {}
 
 function headers(extra) { return Object.assign({ "X-PIN": pin }, extra || {}); }
-function toast(text) {
-  const t = $("toast"); t.textContent = text; t.style.display = "block";
+function toast(text, ok) {
+  const t = $("toast"); t.textContent = text; t.className = ok ? "ok" : ""; t.style.display = "block";
   clearTimeout(toast.timer); toast.timer = setTimeout(() => t.style.display = "none", 4000);
 }
 function needPin() { $("pin").style.display = "flex"; $("pinvalue").focus(); }
@@ -246,12 +248,13 @@ async function api(path, opts) {
   if (r.status === 401) { needPin(); throw new Error("PIN required"); }
   return r;
 }
-async function act(body) {
+async function act(body, done) {
   try {
     const r = await api("/api/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const data = await r.json();
     if (!r.ok) { toast(data.error || "That didn't work"); return; }
     render(data);
+    if (done) toast(done, true);
   } catch (e) { if (e.message !== "PIN required") toast("Couldn't reach Confidence"); }
 }
 
@@ -470,6 +473,7 @@ $("downloadlayout").addEventListener("click", async () => {
 $("mode").addEventListener("change", (e) => act({ action: "output", mode: e.target.value }));
 $("screen").addEventListener("change", (e) => act({ action: "output", screen: e.target.value }));
 $("showout").addEventListener("click", () => act({ action: "output", shown: !state.output.shown }));
+$("savestartup").addEventListener("click", () => act({ action: "output", save: true }, "Startup settings saved"));
 $("demo").addEventListener("change", (e) => act({ action: "demo", on: e.target.checked }));
 $("lt_mode").addEventListener("change", (e) => act({ action: "limitimer", mode: e.target.value }));
 $("lt_tp").addEventListener("change", (e) => act({ action: "limitimer", tp_port: e.target.value }));

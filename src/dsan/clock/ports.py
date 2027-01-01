@@ -26,6 +26,12 @@ from .. import perfectcue as pc
 # They have no USB identity, but their names are fixed by the device tree.
 _RS485_HAT = re.compile(r"^/dev/ttySC(\d+)$")
 
+# The Timer and Cue Light HAT puts its two ports on the Pi 5/CM5's own UART4 and UART2
+# (dtoverlay=uart4-pi5, uart2-pi5). Each port is wired for one device, so the port says
+# which is which. Other boards use these UARTs too, so they count only when both are there.
+_TIMER_PORT, _CUE_PORT = "/dev/ttyAMA4", "/dev/ttyAMA2"
+_BOX_PORTS = {_TIMER_PORT: "Timer", _CUE_PORT: "Cue Light"}
+
 
 @dataclass(frozen=True)
 class PortInfo:
@@ -35,6 +41,7 @@ class PortInfo:
     location: str = ""
     vid: Optional[int] = None
     pid: Optional[int] = None
+    box_port: str = ""          # "Timer" or "Cue Light" on the Timer and Cue Light HAT
 
     @property
     def is_usb(self) -> bool:
@@ -49,7 +56,7 @@ class PortInfo:
     @property
     def is_rs485(self) -> bool:
         """A port worth listing and probing by default: a USB adapter or an RS-485 HAT."""
-        return self.is_usb or self.hat_channel is not None
+        return self.is_usb or self.hat_channel is not None or bool(self.box_port)
 
     def short_label(self) -> str:
         """For dropdowns: 'FT232R USB UART — cu.usbserial-A10K1 · SN A10K1'."""
@@ -72,12 +79,17 @@ def list_ports(usb_only: bool = False) -> List[PortInfo]:
     except ImportError:  # pragma: no cover
         return []
     out = []
-    for p in lp.comports():
+    found = list(lp.comports())
+    box = _BOX_PORTS if set(_BOX_PORTS) <= {p.device for p in found} else {}
+    for p in found:
         desc = p.description or ""
         m = _RS485_HAT.match(p.device)
         if m and desc in ("", "n/a"):
             desc = f"RS485 HAT CH{int(m.group(1)) + 1}"
-        info = PortInfo(p.device, desc, p.serial_number or "", p.location or "", p.vid, p.pid)
+        port = box.get(p.device, "")
+        if port:
+            desc = f"{port} port"
+        info = PortInfo(p.device, desc, p.serial_number or "", p.location or "", p.vid, p.pid, port)
         if info.is_rs485 or not usb_only:
             out.append(info)
     return out
@@ -269,6 +281,9 @@ def detect(ports: Optional[List[PortInfo]] = None, *, pc_baud: int = 19200,
             out.notes.append("No Limitimer data on any port. Is the Limitimer on, and its "
                              "data cable connected to the adapter?")
 
+    if out.limitimer is None:           # silent, but the HAT's Timer port can only be for the Limitimer
+        out.limitimer = next((p for p in ports if p.box_port == "Timer" and not lt_probe[p.device].error), None)
+
     for d, r in lt_probe.items():
         if r.error:
             out.notes.append(f"{d}: {r.error}")
@@ -278,6 +293,8 @@ def detect(ports: Optional[List[PortInfo]] = None, *, pc_baud: int = 19200,
         out.perfectcue = rest[0]
         if lt_probe[rest[0].device].pc_buttons:
             out.notes.append(f"Perfect Cue button seen on {rest[0].device}.")
+    elif len(rest) > 1 and any(p.box_port == "Cue Light" for p in rest):
+        out.perfectcue = next(p for p in rest if p.box_port == "Cue Light")
     elif len(rest) > 1:
         say("Press any button on the Perfect Cue presenter now…")
         presses = _probe_all([p.device for p in rest], pc_baud, press_seconds, opener,

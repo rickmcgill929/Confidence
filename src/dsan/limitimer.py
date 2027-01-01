@@ -451,10 +451,13 @@ def delivery(times: Sequence[float], now: float, since: float = float("-inf"),
     """Share of the console's status packets that arrived intact over the last ``window``
     seconds, from the arrival times of the good ones.
 
-    The console sends them on a steady beat (every 180 ms on the units tested); the beat
-    is taken from the shortest common gap, and every missing beat counts as lost —
-    packets that came in damaged and those that never registered at all (a lost start
-    byte hides a whole packet). None until there is enough to say.
+    The console sends them on a steady beat (every 180 ms on the units tested). The beat
+    is taken from the shortest common gap, and the window should hold one packet per
+    beat: every one short counts as lost — packets that came in damaged and those that
+    never registered at all (a lost start byte hides a whole packet). Counting over the
+    whole window, not gap by gap, keeps a busy computer honest: when it reads the port
+    late and several packets land at once, nothing was lost. None until there is
+    enough to say.
     """
     start = max(now - window, since)
     if now - start < 3.0:
@@ -462,11 +465,12 @@ def delivery(times: Sequence[float], now: float, since: float = float("-inf"),
     ts = [t for t in times if start <= t <= now]
     if len(ts) < 2:
         return 0.0 if ts or now - start >= window else None
-    gaps = sorted(b - a for a, b in zip(ts, ts[1:]))
-    beat = max(0.05, gaps[len(gaps) // 5])
-    missing = sum(max(0, round(g / beat) - 1) for g in gaps)
-    missing += max(0, round((ts[0] - start) / beat) - 1) + max(0, round((now - ts[-1]) / beat) - 1)
-    return len(ts) / (len(ts) + missing)
+    gaps = sorted(g for g in (b - a for a, b in zip(ts, ts[1:])) if g >= 0.05)   # not bunched reads
+    if not gaps:
+        return None
+    beat = gaps[len(gaps) // 5]
+    expected = max(len(ts), round((now - start) / beat))
+    return len(ts) / expected
 
 
 def advance(state: LimitimerState, seconds: int) -> LimitimerState:

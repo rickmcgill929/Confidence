@@ -286,6 +286,8 @@ class RemoteAPI:
             self._select(w.screen_combo, data["screen"])
         if "shown" in data:
             w.show_output_btn.setChecked(bool(data["shown"]))
+        if data.get("save"):                      # after any changes in the same request
+            w.save_startup_settings()
 
     @staticmethod
     def _int(data, key, lo, hi):

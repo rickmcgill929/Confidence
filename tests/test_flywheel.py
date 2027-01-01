@@ -104,6 +104,19 @@ def test_delivery_counts_damaged_and_silent_losses():
     assert delivery([], 20.0, since=0.0) == 0.0                   # open 10 s and nothing at all
 
 
+def test_delivery_isnt_fooled_by_late_reads():
+    """A busy computer reading the port late gets several packets at once: none were lost."""
+    from dsan.limitimer import delivery
+    arrivals = []
+    for i in range(170):                                          # 30 s of packets every 180 ms
+        t = i * 0.18
+        phase = t % 2.0
+        arrivals.append(t + (0.5 - phase if phase < 0.5 else 0.0))  # held up for 0.5 s every 2 s
+    arrivals.sort()
+    readings = [delivery(arrivals, now, since=0.0) for now in arrivals[20:]]
+    assert min(r for r in readings if r is not None) > 0.9
+
+
 def test_device_records_good_status_packets():
     from dsan.devices import Limitimer
     from dsan.emulator import LimitimerEmulator

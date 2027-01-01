@@ -173,6 +173,43 @@ def test_rs485_hat_ports_listed_and_labelled(monkeypatch):
     assert PortRef.of(hat["/dev/ttySC1"]).resolve(hat.values()) == "/dev/ttySC1"
 
 
+def test_timer_and_cue_light_hat(monkeypatch):
+    import types
+    from serial.tools import list_ports as lp
+    from dsan.clock import ports as portsmod
+
+    def plug(*devs):
+        monkeypatch.setattr(lp, "comports", lambda: [types.SimpleNamespace(
+            device=d, description=d.rsplit("/", 1)[-1], serial_number=None, location=None,
+            vid=0x0403 if "USB" in d else None, pid=None) for d in devs])
+        return {p.device: p for p in portsmod.list_ports(usb_only=True)}
+
+    timer, cue, usb = "/dev/ttyAMA4", "/dev/ttyAMA2", "/dev/ttyUSB0"
+    assert plug("/dev/ttyAMA10", cue) == {}          # one of them alone is some other board's UART
+    box = plug("/dev/ttyAMA10", cue, timer)
+    assert set(box) == {timer, cue} and all(p.is_rs485 and not p.is_usb for p in box.values())
+    assert box[timer].short_label() == "Timer port — ttyAMA4"
+    assert box[cue].short_label() == "Cue Light port — ttyAMA2"
+    assert PortRef.of(box[cue]).resolve(box.values()) == cue
+
+    # heard on the Timer port
+    res = detect(list(box.values()), lt_seconds=0.4, opener=_opener({
+        timer: lambda: LimitimerSimulator(rate_hz=30), cue: _Silent}))
+    assert res.limitimer == box[timer] and res.perfectcue == box[cue]
+    # nothing switched on yet: the wiring says which is which, with no button press to wait for
+    res = detect(list(box.values()), lt_seconds=0.2, press_seconds=30, opener=_opener({timer: _Silent, cue: _Silent}))
+    assert res.limitimer == box[timer] and res.perfectcue == box[cue]
+    assert "No Limitimer data" in " ".join(res.notes)
+    # a USB adapter that hears the Limitimer wins, and the cue light is still found
+    three = plug(cue, timer, usb)
+    res = detect(list(three.values()), lt_seconds=0.4, press_seconds=30, opener=_opener({
+        usb: lambda: LimitimerSimulator(rate_hz=30), timer: _Silent, cue: _Silent}))
+    assert res.limitimer == three[usb] and res.perfectcue == three[cue]
+    # a port that won't open is never picked
+    res = detect(list(box.values()), lt_seconds=0.2, opener=_opener({timer: OSError("Resource busy"), cue: _Silent}))
+    assert res.limitimer is None and res.perfectcue == box[cue]
+
+
 def test_detect_no_ports():
     assert "No USB serial adapters" in detect([]).notes[0]
 
@@ -590,3 +627,18 @@ def test_left_panel_width_follows_contents_and_is_remembered(monkeypatch):
     assert w2.left_scroll.width() == 700                               # remembered
     w2.close()
     real("TRUCUE", "DSANClockPanel").clear()
+
+
+def test_mac_window_tweaks_need_a_real_mac_window(qapp, monkeypatch):
+    """Under Qt's offscreen platform winId() isn't an NSView: never hand it to macOS."""
+    import sys, types
+    from PyQt6.QtWidgets import QWidget
+    from dsan.clock import output
+    called = []
+    fake_objc = types.SimpleNamespace(objc_object=lambda **kw: called.append(kw))
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setitem(sys.modules, "objc", fake_objc)
+    w = QWidget()
+    assert output._mac_window(w, level=25, click_through=False) is False
+    assert called == []
+    w.deleteLater()

@@ -6,6 +6,17 @@ Built apps also carry a build number (date and time of the build), shown in **Ab
 
 ## [Unreleased]
 
+## [0.23.0] — 2027-01-01
+
+### Added
+- **Timer and Cue Light HAT.** Its two jacks on a Raspberry Pi 5 or CM5 (`ttyAMA4`, `ttyAMA2`) are listed as *Timer port* and *Cue Light port* alongside USB adapters. **Detect adapters** picks them even when nothing is switched on yet, because each jack is wired for one device. They're listed only when both are there. Listening only: Software Limitimer can't send through the Timer jack.
+- **Save startup settings.** A button under **Show output**, in the app and in the browser remote, saves the output mode, the display and whether the output is showing, straight away. Until now they were saved only when Confidence quit, so a Raspberry Pi that was switched off or rebooted came back with the old ones. Shows *Startup settings saved*.
+
+### Fixed
+- **Settings carried over from TruTime or DSANClock on a Mac.** On macOS the settings looked non-empty from the start (they also list the system-wide preferences), so the one-time copy from an earlier name never ran there.
+- **Tests on a Mac.** Under Qt's offscreen platform the Mac full-screen code handed a placeholder window to macOS, which crashed Python. It now only touches real macOS windows.
+- **Limitimer signal reading on a busy computer.** When a computer reads the serial port late (a Raspberry Pi under load, say), several packets land at once, and the reading counted the long gap before them as lost packets — a perfect line could read as 25–50%. It now counts the packets in the whole 10 seconds against the console's beat, so late reads no longer look like losses.
+
 ## [0.22.0] — 2026-12-28
 
 ### Added

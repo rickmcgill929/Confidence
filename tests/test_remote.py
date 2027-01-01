@@ -126,6 +126,12 @@ def test_page_state_and_actions(qapp, window, tmp_path):
     modes = [m["value"] for m in st["output"]["modes"]]
     code, st = c.act(action="output", mode=modes[-1])
     assert code == 200 and st["output"]["mode"] == modes[-1]
+    from PyQt6.QtCore import QSettings
+    saved = QSettings("TRUCUE", "ConfTestRemote")
+    saved.remove("output/mode")
+    code, st = c.act(action="output", save=True)               # Save startup settings
+    assert code == 200 and saved.value("output/mode") == modes[-1]
+    assert w.startup_note.text() == "Startup settings saved"
 
     # feeds: change port, enable, thresholds
     mport = free_port()
@@ -215,13 +221,17 @@ def test_announced_as_confidence_local(qapp, window):
     assert w.bonjour is not None and "announcing confidence.local" in w.remote_status.text()
     assert w.bonjour.wait(15), w.bonjour.error
     w._update_remote()
-    assert f"http://confidence.local:{w.remote.port}" in w.remote_status.text()
+    # Another Confidence on the network (the Pi, say) may already be confidence.local:
+    # then this one is confidence-2.local, as it should be.
+    host = w.bonjour.hostname
+    assert host == "confidence.local" or (host.startswith("confidence-") and host.endswith(".local"))
+    assert f"http://{host}:{w.remote.port}" in w.remote_status.text()
     assert "localdomain" not in w.remote_status.text()
     zc = Zeroconf(ip_version=IPVersion.V4Only)
     try:
         found = False
         for _ in range(3):
-            r = AddressResolverIPv4("confidence.local.")
+            r = AddressResolverIPv4(host + ".")
             if r.request(zc, 1000):
                 found = set(r.parsed_addresses()) <= set(w.bonjour.addresses)
                 break
@@ -233,7 +243,7 @@ def test_announced_as_confidence_local(qapp, window):
     w._remote_name_changed()
     assert w.remote_name.text() == "stage-left" and w.bonjour.wait(15)
     w._update_remote()
-    assert "http://stage-left.local:" in w.remote_status.text()
+    assert "http://stage-left" in w.remote_status.text()      # stage-left.local, or -2 if taken
     w._save_settings()
     assert QSettings("TRUCUE", "ConfTestRemote").value("remote/name") == "stage-left"
     b = w.bonjour

@@ -107,9 +107,13 @@ def open_settings(factory=QSettings):
     """Confidence's settings. On first launch, copy over what an earlier version (TruTime,
     DSAN Viewer) had saved."""
     s = factory("TRUCUE", SETTINGS_APP)
+    # On macOS allKeys() also lists the system-wide preferences (language, appearance…)
+    # unless fallbacks are off, so the settings would never look empty there.
+    s.setFallbacksEnabled(False)
     if not s.allKeys():
         for name in OLD_SETTINGS_APPS:
             old = factory("TRUCUE", name)
+            old.setFallbacksEnabled(False)
             keys = old.allKeys()
             if keys:
                 for k in keys:
@@ -1087,6 +1091,15 @@ class ControlWindow(QMainWindow):
         self.show_output_btn.setCheckable(True)
         self.show_output_btn.toggled.connect(self._toggle_output)
         form.addRow("", self.show_output_btn)
+        self.save_startup_btn = QPushButton("Save startup settings")
+        self.save_startup_btn.setToolTip("Save the mode, the display and whether the output is showing, "
+                                         "so they come back after a restart — even if the computer is "
+                                         "switched off instead of Confidence being quit")
+        self.save_startup_btn.clicked.connect(self.save_startup_settings)
+        form.addRow("", self.save_startup_btn)
+        self.startup_note = QLabel("")
+        self.startup_note.setStyleSheet("color: #00E07A;")
+        form.addRow("", self.startup_note)
         self.output_note = QLabel()
         self.output_note.setWordWrap(True)
         self.output_note.setObjectName("dim")
@@ -1993,13 +2006,32 @@ class ControlWindow(QMainWindow):
 
     def _toggle_output(self, on: bool):
         self.show_output_btn.setText("Hide output" if on else "Show output")
+        if hasattr(self, "startup_note"):
+            self.startup_note.setText("")
         if on:
             self._apply_output()
         else:
             self.output.hide()
             self.output_note.setText("")
 
+    def save_startup_settings(self) -> dict:
+        """Write the output mode, display and shown/hidden to disk now, for the next start."""
+        s = QSettings("TRUCUE", "Confidence")
+        self._save_output_settings(s)
+        s.sync()
+        self.startup_note.setText("Startup settings saved")
+        self.statusBar().showMessage("Startup settings saved", 4000)
+        return {"mode": s.value("output/mode"), "screen": s.value("output/screen"),
+                "shown": s.value("output/visible", type=bool)}
+
+    def _save_output_settings(self, s) -> None:
+        s.setValue("output/mode", self.mode_combo.currentData())
+        s.setValue("output/screen", self._wanted_screen or self.screen_combo.currentData() or "")
+        s.setValue("output/visible", self.show_output_btn.isChecked())
+
     def _output_settings_changed(self, *_):
+        if hasattr(self, "startup_note"):
+            self.startup_note.setText("")           # no longer what was saved
         self._wanted_screen = self.screen_combo.currentData()
         if self.show_output_btn.isChecked():
             self._apply_output()
@@ -2735,9 +2767,7 @@ class ControlWindow(QMainWindow):
         self._save_ports()
         self.lt_panel.save(s)
         s.setValue("inputs/show_all", self.show_all_ports.isChecked())
-        s.setValue("output/mode", self.mode_combo.currentData())
-        s.setValue("output/screen", self._wanted_screen or self.screen_combo.currentData() or "")
-        s.setValue("output/visible", self.show_output_btn.isChecked())
+        self._save_output_settings(s)
         s.setValue("osc/target", self.osc_target.text())
         s.setValue("osc/prefix", self.osc_prefix.text())
         s.setValue("osc/enabled", self.osc_enable.isChecked())

@@ -139,7 +139,7 @@ def test_build_files():
     mac = (ROOT / "packaging" / "build_macos.sh").read_text()
     assert "appcast-$ARCH.xml" in mac and "Sparkle.framework" in mac and "--options runtime" in mac
     assert "XPCServices" in mac and "stapler staple" in mac
-    import yaml
+    yaml = pytest.importorskip("yaml")       # PyYAML: in CI, not always on a Mac
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "build-clock.yml").read_text())
     assert wf["jobs"]["appcast"]["needs"] == ["macos"]
     assert "appcast" in wf["jobs"]["release"]["needs"]

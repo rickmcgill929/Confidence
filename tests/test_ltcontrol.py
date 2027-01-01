@@ -227,3 +227,25 @@ def test_lamps_times_from_limitimer_data():
     v = lamps(st)
     assert (v["total"], v["sumup"]) == ("1:30:00", "10:00")
     assert lamps(None)["total"] == "" and clock_text(59) == "00:59" and clock_text(-5) == "00:00"
+
+
+def test_save_startup_settings(qapp, make_window):
+    from PyQt6.QtCore import QSettings
+    w = make_window()
+    s = QSettings("TRUCUE", "ConfTestLT")
+    s.remove("output/mode"); s.remove("output/visible"); s.remove("output/screen")
+    w.mode_combo.setCurrentIndex(w.mode_combo.count() - 1)
+    mode = w.mode_combo.currentData()
+    w.show_output_btn.blockSignals(True)
+    w.show_output_btn.setChecked(False)
+    w.show_output_btn.blockSignals(False)
+    w.save_startup_btn.click()
+    assert w.startup_note.text() == "Startup settings saved"
+    s = QSettings("TRUCUE", "ConfTestLT")                   # read back from disk, as the next start will
+    assert s.value("output/mode") == mode
+    assert s.value("output/visible", type=bool) is False
+    assert s.contains("output/screen")
+    w.mode_combo.setCurrentIndex(0)                          # changed since: the note goes
+    assert w.startup_note.text() == ""
+    w2 = make_window()                                       # the next start uses what was saved
+    assert w2.mode_combo.currentData() == mode

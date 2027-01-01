@@ -265,6 +265,8 @@ If the debug console shows bytes that aren't button codes (Perfect Cue) or **Dev
 
 **Waveshare 2-CH RS485 HAT (Raspberry Pi).** On a Pi running the desktop, the [2-CH RS485 HAT](https://www.waveshare.com/wiki/2-CH_RS485_HAT) can stand in for the two USB adapters. Add `dtoverlay=sc16is752-spi1,int_pin=24` to `/boot/firmware/config.txt`, set the HAT's DIP switch to automatic transceiving, and reboot. Its channels appear in the port dropdowns as *RS485 HAT CH1 — ttySC0* and *RS485 HAT CH2 — ttySC1*, and **Detect adapters** probes them like USB adapters. Wire each device to a channel's A, B and GND terminals using the table above. There is no Pi build, so install Confidence there with `pip install 'dsan[clock]'` and run `confidence`.
 
+**Timer and Cue Light HAT (Raspberry Pi 5 / CM5).** Its *Timer* jack is for the Limitimer and its *Cue Light* jack is for the Perfect Cue. Add `dtoverlay=uart2-pi5` and `dtoverlay=uart4-pi5` to `/boot/firmware/config.txt` and reboot. The jacks appear in the port dropdowns as *Timer port — ttyAMA4* and *Cue Light port — ttyAMA2* when both are there, and **Detect adapters** picks them. The HAT listens only: Confidence doesn't drive its transmit line, so it can't send Software Limitimer data through the Timer jack.
+
 **Inputs**
 - Each device has its own **port dropdown** and **Connect / Disconnect** button; both run at a fixed 19200 8N1. The dropdown lists your USB serial adapters by name, for example *FT232R USB UART — cu.usbserial-A10K1Q2B*. *Off* forgets the adapter. *Network adapter…* takes a `socket://host:port` address for an RS-485-to-Ethernet converter.
 - Changing the port of a connected device reconnects it straight away.
